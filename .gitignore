@@ -3,9 +3,8 @@
 __pycache__/
 *.pyc
 
-# Données volumineuses ou locales
+# Donnees volumineuses, secrets ou archives locales
 data/
 schema.drawio
 .env
-Projet_5_Data_Engineer_Mahmoud_Amin.zip
-Projet_5_Data_Engineer_Mahmoud_Amin/
+*.zip

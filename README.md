@@ -1,75 +1,62 @@
-# 🏥 Projet de Migration NoSQL - Healthcare Database
+# Healthcare Database — Pipeline ETL Conteneurisé & Sécurisation RBAC sous MongoDB
 
-Ce projet implémente un pipeline d'ingestion et de migration de données (ETL) entièrement automatisé. Il structure, dédoublonne et transfère des données de santé depuis un fichier CSV source vers une base de données MongoDB sécurisée.
+Ce dépôt implémente un pipeline d'ingestion et de migration de données (ETL) entièrement automatisé : nettoyage, typage, dédoublonnage et chargement d'un référentiel de dossiers médicaux plats (CSV) vers une base **MongoDB** sécurisée par contrôle d'accès (RBAC).
 
-L'architecture est 100% conteneurisée avec Docker. **Aucune installation de Python ni aucune exécution de commande Python manuelle n'est requise.**
+L'architecture est 100 % conteneurisée sous **Docker Compose** : aucune installation locale de Python ni intervention manuelle n'est requise entre le démarrage et l'exécution des tests unitaires.
 
 ---
 
-## 🚀 Guide de Validation Rapide (Plug & Play)
+## 1. Guide de Validation Rapide
 
 ### 1. Prérequis
-Assurez-vous d'avoir démarré l'application **Docker** sur votre machine.
+- **Docker** et **Docker Compose** actifs sur la machine hôte.
 
-### 2. Configuration du fichier d'environnement (.env)
+### 2. Configuration des secrets (`.env`)
+Les identifiants ne sont jamais stockés en clair dans le code versionné. Créez votre fichier `.env` local à partir du gabarit fourni :
 
-Pour des raisons de sécurité, les identifiants et mots de passe ne sont pas fournis. Vous devez créer votre propre fichier `.env` à partir du modèle.
+```bash
+cp .env.example .env
+```
 
-1. À la racine du projet, dupliquez le modèle :
+Renseignez ensuite vos deux mots de passe dans `.env` :
+- `MONGO_INITDB_ROOT_PASSWORD` : mot de passe du compte d'administration Root MongoDB (utilisé uniquement à l'initialisation).
+- `MONGO_PASS` : mot de passe du rôle applicatif restreint (`admin_engineer`).
 
-   cp .env.example .env
+*(Les paramètres réseau `MONGO_INITDB_ROOT_USERNAME`, `MONGO_USER`, `MONGO_HOST` et `MONGO_PORT` sont déjà préconfigurés dans `.env.example` pour le réseau interne Docker.)*
 
-Ouvrez le fichier .env fraîchement créé et complétez les champs vides avec vos propres valeurs :
+### 3. Lancement de la chaîne automatisée
 
-MONGO_INITDB_ROOT_PASSWORD : Définissez le mot de passe de votre choix pour le compte Root de la base.
-
-MONGO_PASS : Définissez le mot de passe de votre choix pour l'utilisateur applicatif restreint (admin_engineer).
-
-(Note : Les variables MONGO_INITDB_ROOT_USERNAME, MONGO_USER, MONGO_HOST et MONGO_PORT sont déjà pré-remplies dans le modèle avec les valeurs requises pour le bon fonctionnement du réseau Docker. Vous n'avez pas besoin de les modifier).
-
-3. Lancement de l'Automatisation
-Lancez l'ensemble du pipeline (initialisation de la base, sécurité, traitement et tests) avec la commande suivante dans votre terminal :
-
+```bash
 docker compose up --build
+```
 
-Déroulement Automatique du Pipeline (CI/CD Local)
-Lorsque vous lancez cette commande, le conteneur applicatif prend le relais et exécute automatiquement un pipeline séquentiel strict. Chaque étape est conditionnée par la réussite de la précédente :
+---
 
-[1. Migration] ──(Succès)──> [2. Indexation] ──(Succès)──> [3. Vérification] ──(Succès)──> [4. Tests Unitaires]
+## 2. Déroulement Séquentiel en 4 Portes (Fail-Fast)
 
-Migration (scripts/migrate.py) : Connexion à MongoDB, extraction des données du fichier CSV, nettoyage des structures, conversion des types (ex: chaînes en entiers/floats), formatage au modèle cible NoSQL, dédoublonnage et injection des 54 966 documents uniques.
+Au démarrage, `init-mongo.js` provisionne le rôle applicatif au moindre privilège (`admin_engineer`), puis le conteneur Python exécute séquentiellement quatre étapes où chacune dépend du succès de la précédente :
 
-Indexation (scripts/create_indexes.py) : Création automatique des index stratégiques (sur le nom du patient, l'hôpital et la date d'admission) pour garantir des performances de requêtage optimales en production.
+```text
+[1. Migration & Dédoublonnage] -> [2. Indexation Métier] -> [3. Audit Volumétrique] -> [4. Tests Unitaires]
+```
 
-Contrôle Qualité (scripts/verify_migration.py) : Vérification immédiate de la volumétrie en base (validation du compte cible de 54 966 documents) et affichage d'un document témoin structuré directement dans vos logs de terminal.
+1. **Migration (`scripts/migrate.py`) :** Extraction du CSV source, normalisation de la casse et des types numériques/dates, élimination des doublons et insertion contrôlée de **54 966 documents médicaux uniques**.
+2. **Indexation (`scripts/create_indexes.py`) :** Création automatique des index B-tree sur les clés de recherche fréquentes (nom du patient, établissement hospitalier, date d'admission).
+3. **Audit d'intégrité (`scripts/verify_migration.py`) :** Vérification immédiate du compte exact en base (`54 966` documents) et journalisation d'un document témoin typé.
+4. **Tests unitaires (`test_migration.py`) :** Exécution automatique de la suite de tests (`pytest` / `unittest`) validant l'absence de doublons, le typage des montants et les permissions avant arrêt propre du conteneur (`exit code 0`).
 
-Validation Unitaire (`test_migration.py`) : Exécution automatique de la suite complète de tests unitaires située à la racine du projet via la commande `python -m unittest discover` configurée dans le Dockerfile...
+---
 
-Ce qui est exécuté automatiquement :
+## 3. Inspection Visuelle (MongoDB Compass) & Nettoyage
 
-Le conteneur MongoDB démarre et applique la configuration de sécurité Root que vous avez définie.
+Le service MongoDB reste accessible après la fin du job ETL pour inspection avec le compte applicatif restreint :
 
-Le script init-mongo.js s'exécute pour créer l'utilisateur applicatif restreint (admin_engineer) avec son mot de passe personnalisé.
-
-Le conteneur Python s'assemble, attend que la base soit prête, puis exécute la migration.
-
-Résultat dans les logs : Vous verrez le script nettoyer les données et confirmer l'insertion de 54 966 documents uniques. Le conteneur de script s'arrête ensuite proprement (code 0).
-
-🔍 Vérification visuelle (MongoDB Compass)
-Le conteneur de la base de données reste actif pour vous permettre d'inspecter le résultat.
-
-Ouvrez MongoDB Compass.
-
-Connectez-vous en utilisant une chaîne de connexion (URI) construite avec le mot de passe applicatif que vous avez choisi dans votre .env :
-
+```text
 mongodb://admin_engineer:<VOTRE_MONGO_PASS>@localhost:27017/healthcare_db?authSource=healthcare_db
+```
 
-Vous pourrez explorer la base healthcare_db, sa collection admissions et vérifier la bonne structure des données transférées.
+Pour arrêter les conteneurs et libérer les ressources (ajouter `-v` pour réinitialiser le volume de données) :
 
-Arrêt et Nettoyage
-Pour éteindre les services et libérer les ressources de votre machine, faites Ctrl + C dans votre terminal, puis saisissez :
-
+```bash
 docker compose down
-
-(Si vous souhaitez supprimer les volumes pour tester une nouvelle installation à blanc : docker compose down -v)
-
+```
